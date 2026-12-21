@@ -1,0 +1,7 @@
+# Lista ativa: um documento por item bloqueado (id = <tipo>_<valor>). É o que o coletor publica.
+PUT soc-edl-active
+{"mappings":{"properties":{"@timestamp":{"type":"date"},"tipo":{"type":"keyword"},"valor":{"type":"keyword"},"chamado":{"type":"keyword"},"solicitante":{"type":"keyword"},"comentario":{"type":"text"}}}}
+
+# Auditoria: um documento por item processado (bloqueio, desbloqueio, recusa).
+PUT soc-edl-requests
+{"mappings":{"properties":{"@timestamp":{"type":"date"},"tipo":{"type":"keyword"},"valor":{"type":"keyword"},"acao":{"type":"keyword"},"status":{"type":"keyword"},"chamado":{"type":"keyword"},"solicitante":{"type":"keyword"},"comentario":{"type":"text"},"mensagem":{"type":"text"},"workflow_execution":{"type":"keyword"}}}}

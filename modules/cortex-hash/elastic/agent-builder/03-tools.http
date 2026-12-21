@@ -1,0 +1,7 @@
+# Rode uma requisição por vez. Ajuste workflow_id se o ID gerado for diferente.
+
+POST kbn:/api/agent_builder/tools
+{"id": "soc.cortex_hash_historico", "type": "esql", "description": "Histórico de ações do SOC no Cortex XDR para um hash SHA256 (block list / allow list). Use SEMPRE antes de propor uma ação.", "configuration": {"query": "FROM soc-cortex-hash-requests | WHERE hash == TO_LOWER(?hash) | SORT @timestamp DESC | KEEP @timestamp, hash, lista, acao, status, chamado, solicitante, comentario, mensagem | LIMIT 20", "params": {"hash": {"type": "string", "description": "SHA256 com 64 caracteres hexadecimais"}}}}
+
+POST kbn:/api/agent_builder/tools
+{"id": "soc.cortex_hash_acao", "type": "workflow", "description": "Executa no Cortex XDR: bloquear, desbloquear, liberar ou remover_liberacao de hashes SHA256. Inputs: acao, hashes (lista), chamado, comentario. Só chame após confirmação do usuário.", "configuration": {"workflow_id": "soc-cortex-xdr-block-allow-list-de-hash"}, "confirmation": {"askUser": "always"}}

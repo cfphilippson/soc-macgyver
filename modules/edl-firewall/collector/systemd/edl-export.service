@@ -1,0 +1,8 @@
+[Unit]
+Description=EDL export - soc-edl-active -> ip.txt/domain.txt
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/edl/edl_export.py
+TimeoutStartSec=60

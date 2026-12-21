@@ -1,0 +1,10 @@
+# Rode uma requisição por vez. Ajuste workflow_id se o ID gerado for diferente.
+
+POST kbn:/api/agent_builder/tools
+{"id": "soc.edl_historico", "type": "esql", "description": "Histórico de solicitações na EDL do firewall para um IP ou domínio (bloqueios, desbloqueios, recusas). Use SEMPRE antes de propor uma ação, para mostrar o estado atual do item.", "configuration": {"query": "FROM soc-edl-requests | WHERE valor == TO_LOWER(?valor) | SORT @timestamp DESC | KEEP @timestamp, valor, tipo, acao, status, chamado, solicitante, comentario, mensagem | LIMIT 20", "params": {"valor": {"type": "string", "description": "IP ou domínio exatamente como informado, ex.: 203.0.113.10 ou *.malicioso.example"}}}}
+
+POST kbn:/api/agent_builder/tools
+{"id": "soc.edl_ativos", "type": "esql", "description": "Lista os IPs e domínios bloqueados atualmente na EDL servida ao firewall. Use quando perguntarem o que está bloqueado, quantos itens há ou desde quando.", "configuration": {"query": "FROM soc-edl-active | SORT @timestamp DESC | KEEP @timestamp, tipo, valor, chamado, solicitante, comentario | LIMIT 200", "params": {}}}
+
+POST kbn:/api/agent_builder/tools
+{"id": "soc.edl_acao", "type": "workflow", "description": "Bloqueia ou desbloqueia IPs/domínios na EDL do firewall. Inputs: acao (bloquear|desbloquear), valores (lista), chamado (INC/RITM/REQ/CHG/SCTASK + 7 dígitos), comentario. Só chame após o usuário confirmar valores, ação e chamado.", "configuration": {"workflow_id": "soc-edl-bloqueio-desbloqueio-de-ip-e-dominio"}, "confirmation": {"askUser": "always"}}

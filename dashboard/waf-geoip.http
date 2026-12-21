@@ -1,0 +1,12 @@
+# Enriquecimento de geolocalização da fila do WAF (usado pelo mapa e pela tabela de origem)
+PUT soc-autoblock-queue/_mapping
+{"properties":{"geo":{"properties":{"location":{"type":"geo_point"},"continent_name":{"type":"keyword"},"country_iso_code":{"type":"keyword"},"country_name":{"type":"keyword"},"region_name":{"type":"keyword"},"city_name":{"type":"keyword"}}}}}
+
+PUT _ingest/pipeline/soc-autoblock-geoip
+{"description":"GeoIP do IP bloqueado no WAF","processors":[{"geoip":{"field":"ip","target_field":"geo","ignore_missing":true,"ignore_failure":true}}]}
+
+PUT soc-autoblock-queue/_settings
+{"index.default_pipeline":"soc-autoblock-geoip"}
+
+# Reprocessa o que já existe
+POST soc-autoblock-queue/_update_by_query?refresh=true

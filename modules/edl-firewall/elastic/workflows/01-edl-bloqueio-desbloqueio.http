@@ -1,0 +1,139 @@
+# Alternativa ao copiar/colar na UI de Workflows
+POST kbn:/api/workflows/workflow
+{
+  "yaml": """
+version: "1"
+name: "[SOC] EDL - Bloqueio/Desbloqueio de IP e domínio"
+description: "Inclui ou remove IPs e domínios da EDL servida pelos coletores SIEM ao Panorama (soc-edl-active). Exige chamado; recusa IP privado, domínio corporativo e URL. Auditoria em soc-edl-requests. Usado pelo Assistente EDL."
+enabled: true
+tags: ["edl", "panorama", "soc", "execucao"]
+
+consts:
+  ativo: "soc-edl-active"
+  auditoria: "soc-edl-requests"
+  dominios_protegidos: ["corp.example", "corp-example.com"]
+
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        acao:
+          type: string
+          enum: ["bloquear", "desbloquear"]
+        valores:
+          type: array
+          items:
+            type: string
+          description: "IPs (ex.: 203.0.113.10) ou domínios (ex.: malicioso.com, *.malicioso.com). URLs não são aceitas."
+        chamado:
+          type: string
+          description: "INC, RITM, REQ, CHG ou SCTASK + 7 dígitos"
+        comentario:
+          type: string
+          default: ""
+      required: ["acao", "valores", "chamado"]
+
+steps:
+  - name: resolve
+    type: data.set
+    with:
+      chamado: "{{ inputs.chamado | strip | upcase }}"
+      chamado_ok: "{% assign c = inputs.chamado | strip | upcase %}{% assign pfxs = 'SCTASK,RITM,INC,REQ,CHG' | split: ',' %}{% assign ok = 'false' %}{% for pfx in pfxs %}{% assign n = pfx | size %}{% assign head = c | slice: 0, n %}{% if head == pfx %}{% assign tail = c | remove_first: pfx %}{% assign resto = tail | remove: '0' | remove: '1' | remove: '2' | remove: '3' | remove: '4' | remove: '5' | remove: '6' | remove: '7' | remove: '8' | remove: '9' %}{% if tail.size == 7 and resto == '' %}{% assign ok = 'true' %}{% endif %}{% endif %}{% endfor %}{{ ok }}"
+      solicitante: "{{ execution.executedBy }}"
+
+  - name: process_valores
+    type: foreach
+    foreach: "{{ inputs.valores | json }}"
+    steps:
+      - name: normaliza
+        type: data.set
+        with:
+          valor: "{{ foreach.item | strip | downcase }}"
+          tipo: "{% assign v = foreach.item | strip | downcase %}{% assign alnum = 'abcdefghijklmnopqrstuvwxyz0123456789' | split: '' %}{% assign semnum = v | remove: '0' | remove: '1' | remove: '2' | remove: '3' | remove: '4' | remove: '5' | remove: '6' | remove: '7' | remove: '8' | remove: '9' %}{% assign partes = v | split: '.' %}{% assign t = 'invalido' %}{% if semnum == '...' and partes.size == 4 %}{% assign t = 'ip' %}{% for p in partes %}{% assign n = p | plus: 0 %}{% if p.size == 0 or p.size > 3 or n > 255 %}{% assign t = 'invalido' %}{% endif %}{% endfor %}{% else %}{% assign d = v %}{% if d contains '*.' %}{% assign d = d | remove_first: '*.' %}{% endif %}{% assign resto = d %}{% for c in alnum %}{% assign resto = resto | remove: c %}{% endfor %}{% assign resto = resto | remove: '.' | remove: '-' %}{% assign first = d | slice: 0 %}{% if resto == '' and d contains '.' and first != '.' and first != '-' and partes.last.size >= 2 %}{% assign t = 'dominio' %}{% endif %}{% endif %}{{ t }}"
+          status: ""
+          mensagem: ""
+
+      - name: classifica_alvo
+        type: data.set
+        with:
+          privado: "{% assign p = variables.valor | split: '.' %}{% assign o1 = p[0] | plus: 0 %}{% assign o2 = p[1] | plus: 0 %}{% assign r = 'false' %}{% if variables.tipo == 'ip' %}{% if o1 == 10 %}{% assign r = 'true' %}{% endif %}{% if o1 == 127 %}{% assign r = 'true' %}{% endif %}{% if o1 == 0 %}{% assign r = 'true' %}{% endif %}{% if o1 >= 224 %}{% assign r = 'true' %}{% endif %}{% if o1 == 192 and o2 == 168 %}{% assign r = 'true' %}{% endif %}{% if o1 == 169 and o2 == 254 %}{% assign r = 'true' %}{% endif %}{% if o1 == 172 %}{% if o2 >= 16 and o2 <= 31 %}{% assign r = 'true' %}{% endif %}{% endif %}{% if o1 == 100 %}{% if o2 >= 64 and o2 <= 127 %}{% assign r = 'true' %}{% endif %}{% endif %}{% endif %}{{ r }}"
+          protegido: "{% assign v = variables.valor %}{% assign hit = 'false' %}{% if variables.tipo == 'dominio' %}{% for dom in consts.dominios_protegidos %}{% assign dotdom = '.' | append: dom %}{% assign m = dotdom | size %}{% assign negm = m | times: -1 %}{% assign fim = v | slice: negm, m %}{% if v == dom or fim == dotdom %}{% assign hit = 'true' %}{% endif %}{% endfor %}{% endif %}{{ hit }}"
+          doc_id: "{{ variables.tipo }}_{{ variables.valor | replace: '*', 'wildcard' }}"
+
+      - name: existe
+        type: elasticsearch.search
+        with:
+          index: "{{ consts.ativo }}"
+          query:
+            ids:
+              values: ["{{ variables.doc_id }}"]
+          size: 0
+          track_total_hits: true
+
+      - name: decide
+        type: data.set
+        with:
+          existe: "{% if steps.existe.output.hits.total.value > 0 %}true{% else %}false{% endif %}"
+          status: "{% if variables.chamado_ok != 'true' %}recusado{% elsif variables.tipo == 'invalido' %}recusado{% elsif variables.privado == 'true' %}recusado{% elsif variables.protegido == 'true' %}recusado{% elsif inputs.acao == 'bloquear' and steps.existe.output.hits.total.value > 0 %}ja_existia{% elsif inputs.acao == 'desbloquear' and steps.existe.output.hits.total.value == 0 %}nao_estava{% else %}executar{% endif %}"
+          mensagem: "{% if variables.chamado_ok != 'true' %}chamado inválido ({{ variables.chamado }}). {% endif %}{% if variables.tipo == 'invalido' %}não é IP nem domínio válido (URL/caminho não é aceito). {% endif %}{% if variables.privado == 'true' %}IP privado/reservado não pode ir para a EDL. {% endif %}{% if variables.protegido == 'true' %}domínio corporativo protegido. {% endif %}"
+
+      - name: bloquear_gate
+        type: if
+        condition: "variables.status: executar and inputs.acao: bloquear"
+        steps:
+          - name: inclui_edl
+            type: elasticsearch.index
+            with:
+              index: "{{ consts.ativo }}"
+              id: "{{ variables.doc_id }}"
+              refresh: "true"
+              document:
+                "@timestamp": "{{ 'now' | date: '%s' | times: 1000 }}"
+                tipo: "{{ variables.tipo }}"
+                valor: "{{ variables.valor }}"
+                chamado: "{{ variables.chamado }}"
+                solicitante: "{{ variables.solicitante }}"
+                comentario: "{{ inputs.comentario }}"
+          - name: marca_bloqueado
+            type: data.set
+            with:
+              status: "bloqueado"
+
+      - name: desbloquear_gate
+        type: if
+        condition: "variables.status: executar and inputs.acao: desbloquear"
+        steps:
+          - name: remove_edl
+            type: elasticsearch.request
+            with:
+              method: DELETE
+              path: "/{{ consts.ativo }}/_doc/{{ variables.doc_id }}?refresh=true"
+          - name: marca_desbloqueado
+            type: data.set
+            with:
+              status: "desbloqueado"
+
+      - name: grava_auditoria
+        type: elasticsearch.index
+        with:
+          index: "{{ consts.auditoria }}"
+          id: "{{ execution.id }}-{{ foreach.index }}"
+          refresh: "true"
+          document:
+            "@timestamp": "{{ 'now' | date: '%s' | times: 1000 }}"
+            tipo: "{{ variables.tipo }}"
+            valor: "{{ variables.valor }}"
+            acao: "{{ inputs.acao }}"
+            status: "{{ variables.status }}"
+            chamado: "{{ variables.chamado }}"
+            solicitante: "{{ variables.solicitante }}"
+            comentario: "{{ inputs.comentario }}"
+            mensagem: "{{ variables.mensagem }}"
+            workflow_execution: "{{ execution.id }}"
+
+      - name: resultado
+        type: console
+        with:
+          message: "RESULTADO | {{ variables.valor }} ({{ variables.tipo }}) | {{ inputs.acao }} | STATUS={{ variables.status }} | chamado {{ variables.chamado }}{% if variables.mensagem != '' %} | {{ variables.mensagem }}{% endif %}"
+"""
+}

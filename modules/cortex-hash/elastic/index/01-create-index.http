@@ -1,0 +1,2 @@
+PUT soc-cortex-hash-requests
+{"mappings":{"properties":{"@timestamp":{"type":"date"},"hash":{"type":"keyword"},"lista":{"type":"keyword"},"acao":{"type":"keyword"},"status":{"type":"keyword"},"chamado":{"type":"keyword"},"solicitante":{"type":"keyword"},"comentario":{"type":"text"},"mensagem":{"type":"text"},"workflow_execution":{"type":"keyword"}}}}

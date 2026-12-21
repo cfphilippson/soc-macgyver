@@ -1,0 +1,3 @@
+# API key do coletor: somente leitura em soc-edl-active. Guarde o campo "encoded" num cofre.
+POST /_security/api_key
+{"name":"soc-edl-collector","expiration":"365d","role_descriptors":{"edl_read":{"cluster":[],"indices":[{"names":["soc-edl-active"],"privileges":["read"]}]}},"metadata":{"uso":"coletores da EDL do firewall"}}

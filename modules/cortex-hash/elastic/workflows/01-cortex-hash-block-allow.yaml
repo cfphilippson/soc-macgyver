@@ -1,0 +1,113 @@
+version: "1"
+name: "[SOC] Cortex XDR - Block/Allow list de hash"
+description: "Bloqueia, desbloqueia, libera ou remove liberação de hashes SHA256 no Cortex XDR. Exige chamado. Grava auditoria em soc-cortex-hash-requests. Usado pelo Assistente de Hashes · Cortex XDR."
+enabled: true
+tags: ["cortex", "soc", "hash", "execucao"]
+
+consts:
+  indice: "soc-cortex-hash-requests"
+  paths:
+    bloquear: "/public_api/v1/hash_exceptions/blocklist"
+    desbloquear: "/public_api/v1/hash_exceptions/blocklist/remove"
+    liberar: "/public_api/v1/hash_exceptions/allowlist"
+    remover_liberacao: "/public_api/v1/hash_exceptions/allowlist/remove"
+
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        acao:
+          type: string
+          enum: ["bloquear", "desbloquear", "liberar", "remover_liberacao"]
+        hashes:
+          type: array
+          items:
+            type: string
+          description: "SHA256 (64 caracteres hexadecimais)"
+        chamado:
+          type: string
+          description: "INC, RITM, REQ, CHG ou SCTASK + 7 dígitos"
+        comentario:
+          type: string
+          default: ""
+      required: ["acao", "hashes", "chamado"]
+
+steps:
+  - name: resolve
+    type: data.set
+    with:
+      lista: "{% if inputs.acao == 'liberar' or inputs.acao == 'remover_liberacao' %}allow{% else %}block{% endif %}"
+      path: "{{ consts.paths[inputs.acao] }}"
+      chamado: "{{ inputs.chamado | strip | upcase }}"
+      chamado_ok: "{% assign c = inputs.chamado | strip | upcase %}{% assign pfxs = 'SCTASK,RITM,INC,REQ,CHG' | split: ',' %}{% assign ok = 'false' %}{% for pfx in pfxs %}{% assign n = pfx | size %}{% assign head = c | slice: 0, n %}{% if head == pfx %}{% assign tail = c | remove_first: pfx %}{% assign resto = tail | remove: '0' | remove: '1' | remove: '2' | remove: '3' | remove: '4' | remove: '5' | remove: '6' | remove: '7' | remove: '8' | remove: '9' %}{% if tail.size == 7 and resto == '' %}{% assign ok = 'true' %}{% endif %}{% endif %}{% endfor %}{{ ok }}"
+      solicitante: "{{ execution.executedBy }}"
+
+  - name: process_hashes
+    type: foreach
+    foreach: "{{ inputs.hashes | json }}"
+    steps:
+      - name: check_hash
+        type: data.set
+        with:
+          hash: "{{ foreach.item | strip | downcase }}"
+          hash_ok: "{% assign h = foreach.item | strip | downcase %}{% assign resto = h | remove: '0' | remove: '1' | remove: '2' | remove: '3' | remove: '4' | remove: '5' | remove: '6' | remove: '7' | remove: '8' | remove: '9' | remove: 'a' | remove: 'b' | remove: 'c' | remove: 'd' | remove: 'e' | remove: 'f' %}{% if h.size == 64 and resto == '' %}true{% else %}false{% endif %}"
+          status: ""
+          api_erro: ""
+
+      - name: gate
+        type: if
+        condition: "variables.chamado_ok: true and variables.hash_ok: true"
+        steps:
+          - name: call_cortex
+            type: http
+            connector-id: workflow-cortex
+            with:
+              method: POST
+              path: "{{ variables.path }}"
+              headers:
+                Content-Type: application/json
+              body:
+                request_data:
+                  hash_list: ["{{ variables.hash }}"]
+                  comment: "SIEM | {{ variables.chamado }} | {{ variables.solicitante }} | {{ inputs.comentario }}"
+            timeout: "30s"
+            on-failure:
+              continue: true
+              fallback:
+                - name: api_falhou
+                  type: data.set
+                  with:
+                    api_erro: "{% if steps.call_cortex.error %}{{ steps.call_cortex.error | json }}{% else %}falha_api_sem_detalhe{% endif %}"
+          - name: classifica
+            type: data.set
+            with:
+              status: "{% assign e = variables.api_erro | downcase %}{% if e == '' %}{% if inputs.acao == 'bloquear' %}bloqueado{% elsif inputs.acao == 'desbloquear' %}desbloqueado{% elsif inputs.acao == 'liberar' %}liberado{% else %}liberacao_removida{% endif %}{% elsif e contains 'already' %}ja_existia{% elsif e contains 'invalid filter' and inputs.acao == 'desbloquear' %}nao_estava{% elsif e contains 'invalid filter' and inputs.acao == 'remover_liberacao' %}nao_estava{% elsif e contains 'not exist' or e contains 'not found' %}nao_estava{% else %}erro{% endif %}"
+        else:
+          - name: recusa
+            type: data.set
+            with:
+              status: "recusado"
+              api_erro: "{% if variables.chamado_ok != 'true' %}chamado inválido ({{ variables.chamado }}). {% endif %}{% if variables.hash_ok != 'true' %}hash não é SHA256 válido.{% endif %}"
+
+      - name: grava_auditoria
+        type: elasticsearch.index
+        with:
+          index: "{{ consts.indice }}"
+          id: "{{ execution.id }}-{{ foreach.index }}"
+          refresh: "true"
+          document:
+            "@timestamp": "{{ 'now' | date: '%s' | times: 1000 }}"
+            hash: "{{ variables.hash }}"
+            lista: "{{ variables.lista }}"
+            acao: "{{ inputs.acao }}"
+            status: "{{ variables.status }}"
+            chamado: "{{ variables.chamado }}"
+            solicitante: "{{ variables.solicitante }}"
+            comentario: "{{ inputs.comentario }}"
+            mensagem: "{{ variables.api_erro }}"
+            workflow_execution: "{{ execution.id }}"
+
+      - name: resultado
+        type: console
+        with:
+          message: "RESULTADO | {{ variables.hash }} | {{ variables.lista }} list | {{ inputs.acao }} | STATUS={{ variables.status }} | chamado {{ variables.chamado }}{% if variables.api_erro != '' %} | {{ variables.api_erro }}{% endif %}"

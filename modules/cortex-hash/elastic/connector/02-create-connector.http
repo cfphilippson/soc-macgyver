@@ -1,0 +1,4 @@
+# Connector .http com a API key fora do YAML do workflow.
+# Gere uma API key Standard no Cortex XDR (Settings > Configurations > API Keys) com role mínima para hash exceptions.
+PUT kbn:/api/actions/connector/workflow-cortex
+{"name":"Cortex XDR API","connector_type_id":".http","config":{"url":"https://api-<tenant>.xdr.<region>.paloaltonetworks.com","hasAuth":false,"headers":{"x-xdr-auth-id":"<API_KEY_ID>","Content-Type":"application/json"}},"secrets":{"secretHeaders":{"Authorization":"<API_KEY>"}}}
