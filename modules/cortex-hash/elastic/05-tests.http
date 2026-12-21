@@ -1,0 +1,19 @@
+# Testes do workflow (rode depois de aplicar o workflow). Use um SHA256 de laboratório:
+# sha256("teste-siem-lab") — gere o seu com: printf 'teste-siem-lab' | sha256sum
+# Ordem e resultado esperado:
+#   bloquear           -> bloqueado
+#   bloquear de novo   -> ja_existia   (API: HTTP 500 "already added")
+#   desbloquear        -> desbloqueado
+#   desbloquear again  -> nao_estava   (API: HTTP 500 "invalid filter")
+#   liberar            -> liberado
+#   remover_liberacao  -> liberacao_removida
+#   chamado "123"      -> recusado
+
+POST kbn:/api/workflows/workflow/soc-cortex-xdr-block-allow-list-de-hash/run
+{"inputs":{"acao":"bloquear","hashes":["<SHA256_DE_TESTE>"],"chamado":"INC0001234","comentario":"teste de laboratório"}}
+
+# Execução (o Kibana não aceita filter_path aqui)
+GET kbn:/api/workflows/executions/<executionId>
+
+# Auditoria
+GET soc-cortex-hash-requests/_search?size=10&_source=hash,acao,status,mensagem&sort=@timestamp:desc

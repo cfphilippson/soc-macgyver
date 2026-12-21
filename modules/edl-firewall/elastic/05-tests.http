@@ -1,0 +1,21 @@
+# 1) Cinco cenários numa execução
+POST kbn:/api/workflows/workflow/soc-edl-bloqueio-desbloqueio-de-ip-e-dominio/run
+{"inputs":{"acao":"bloquear","valores":["203.0.113.10","*.teste-lab.example","10.1.2.3","vpn.corp.example","http://evil.example/x"],"chamado":"INC0001234","comentario":"teste EDL"}}
+
+GET soc-edl-requests/_search?size=10&_source=valor,tipo,status,mensagem&sort=@timestamp:desc
+# Esperado: 203.0.113.10 bloqueado (ip) | *.teste-lab.example bloqueado (dominio)
+#           10.1.2.3 recusado (IP privado) | vpn.corp.example recusado (corporativo) | URL recusado (invalido)
+
+# 2) Idempotência
+POST kbn:/api/workflows/workflow/soc-edl-bloqueio-desbloqueio-de-ip-e-dominio/run
+{"inputs":{"acao":"bloquear","valores":["203.0.113.10","*.teste-lab.example"],"chamado":"INC0001234","comentario":"teste EDL"}}
+# Esperado: ja_existia x2
+
+# 3) Desbloqueio e limpeza
+POST kbn:/api/workflows/workflow/soc-edl-bloqueio-desbloqueio-de-ip-e-dominio/run
+{"inputs":{"acao":"desbloquear","valores":["203.0.113.10","*.teste-lab.example"],"chamado":"INC0001234","comentario":"teste EDL"}}
+GET soc-edl-active/_count
+# Esperado: desbloqueado x2 e count 0
+
+# 4) Ponta a ponta com o coletor (espere ~70 s depois do bloqueio)
+#   curl -sk https://localhost/domain.txt ; tail -1 /var/log/edl.log

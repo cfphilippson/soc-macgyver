@@ -1,0 +1,14 @@
+# Limpeza dos dados de teste antes de liberar o painel para o time.
+# 1) Liste tudo e separe teste x real (chamados de teste, IPs de documentação 192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, domínios .example)
+POST /_query?format=txt
+{"query":"FROM soc-autoblock-queue, soc-netskope-requests, soc-cortex-hash-requests, soc-edl-requests METADATA _index | EVAL alvo = COALESCE(url, hash, valor, TO_STRING(ip)) | STATS docs = COUNT(*) BY _index, alvo, chamado | SORT _index, docs DESC | LIMIT 200"}
+
+# 2) Apague só o que é teste (exclusão definitiva)
+POST soc-autoblock-queue/_delete_by_query?refresh=true
+{"query":{"terms":{"ip":["192.0.2.1","192.0.2.10","203.0.113.10"]}}}
+
+POST soc-cortex-hash-requests/_delete_by_query?refresh=true
+{"query":{"term":{"chamado":"<CHAMADO_DE_TESTE>"}}}
+
+POST soc-edl-requests,soc-edl-active/_delete_by_query?refresh=true
+{"query":{"term":{"chamado":"<CHAMADO_DE_TESTE>"}}}

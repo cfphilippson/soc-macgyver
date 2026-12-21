@@ -1,0 +1,52 @@
+version: "1"
+name: "[SOC] Netskope - Consulta de URL nas listas"
+description: "Somente leitura. Informa em quais Destination Profiles do Netskope cada URL/domínio/IP já está. Usado pelo Assistente de Bloqueio de URLs."
+enabled: true
+tags: ["netskope", "soc", "destination-profile", "consulta"]
+
+consts:
+  profiles:
+    - id: "<BLOCKLIST_PROFILE_UUID>"
+      name: "Corporate - Block List"
+      tipo: "bloqueio"
+    - id: "<ALLOWLIST_PROFILE_UUID>"
+      name: "Corporate - Allow List"
+      tipo: "liberacao"
+    - id: "<CSIRT_PROFILE_UUID>"
+      name: "Block - Security Risk - CSIRT"
+      tipo: "bloqueio_restrito_csirt"
+
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        urls:
+          type: array
+          items:
+            type: string
+          description: "URLs/domínios/IPs a consultar"
+      required: ["urls"]
+
+steps:
+  - name: consulta_listas
+    type: foreach
+    foreach: "{{ consts.profiles | json }}"
+    steps:
+      - name: get_profile
+        type: http
+        connector-id: workflow-netskope
+        with:
+          method: GET
+          path: "/api/v2/profiles/destinations/{{ foreach.item.id }}"
+          query:
+            details: "true"
+        timeout: "30s"
+        on-failure:
+          retry:
+            max-attempts: 3
+            delay: "5s"
+
+      - name: resultado_lista
+        type: console
+        with:
+          message: "LISTA={{ foreach.item.name }} | TIPO={{ foreach.item.tipo }} | {% assign achados = '' %}{% for u in inputs.urls %}{% if steps.get_profile.output.data.values contains u %}{% assign achados = achados | append: u | append: ' ' %}{% endif %}{% endfor %}{% if achados == '' %}CONSTA=nenhuma{% else %}CONSTA={{ achados | strip }}{% endif %}"

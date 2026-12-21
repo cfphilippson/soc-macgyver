@@ -1,0 +1,18 @@
+version: "1"
+name: "[SOC] Cortex XDR - healthcheck do connector"
+description: "Valida URL, x-xdr-auth-id e API key do connector antes de usar nos workflows de execução."
+enabled: true
+tags: ["cortex", "teste"]
+triggers:
+  - type: manual
+steps:
+  - name: healthcheck
+    type: http
+    connector-id: workflow-cortex
+    with:
+      method: GET
+      path: /public_api/v1/healthcheck
+  - name: resultado
+    type: console
+    with:
+      message: "HEALTHCHECK | {{ steps.healthcheck.output | json }}"

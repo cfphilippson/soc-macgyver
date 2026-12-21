@@ -1,0 +1,17 @@
+# Kibana Dev Tools — connector HTTP usado por todos os steps http dos workflows.
+# O token fica em secrets (secretHeaders) e nunca aparece no YAML.
+POST kbn:/api/actions/connector/workflow-netskope
+{
+  "name": "workflow_netskope",
+  "connector_type_id": ".http",
+  "config": {
+    "url": "https://<tenant>.goskope.com",
+    "hasAuth": false,
+    "authType": null
+  },
+  "secrets": {
+    "secretHeaders": {
+      "Netskope-Api-Token": "<NETSKOPE_API_TOKEN>"
+    }
+  }
+}

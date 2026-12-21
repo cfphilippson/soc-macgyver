@@ -1,0 +1,197 @@
+version: "1"
+name: "[SOC] Netskope - Bloqueio/Desbloqueio de URL"
+description: "Bloqueia/desbloqueia URLs nos Destination Profiles do Netskope. Exige chamado (INC/RITM/REQ/CHG/SCTASK + 7 dígitos). Lista do CSIRT exige ciente_csirt=true. Grava auditoria em soc-netskope-requests. Usado pelo Assistente de Bloqueio de URLs."
+enabled: true
+tags: ["netskope", "soc", "destination-profile", "execucao"]
+
+consts:
+  indice: "soc-netskope-requests"
+  profiles:
+    - id: "<BLOCKLIST_PROFILE_UUID>"
+      name: "Corporate - Block List"
+    - id: "<ALLOWLIST_PROFILE_UUID>"
+      name: "Corporate - Allow List"
+    - id: "<CSIRT_PROFILE_UUID>"
+      name: "Block - Security Risk - CSIRT"
+
+triggers:
+  - type: manual
+    inputs:
+      properties:
+        acao:
+          type: string
+          enum: ["bloquear", "desbloquear"]
+        lista:
+          type: string
+          enum:
+            - "Corporate - Block List"
+            - "Corporate - Allow List"
+            - "Block - Security Risk - CSIRT"
+        urls:
+          type: array
+          items:
+            type: string
+        chamado:
+          type: string
+          description: "Número do chamado: INC, RITM, REQ, CHG ou SCTASK + 7 dígitos (ex.: RITM0001234)"
+        ciente_csirt:
+          type: boolean
+          description: "Obrigatório true para a lista 'Block - Security Risk - CSIRT' (uso exclusivo do CSIRT; remoção alinhada com o time)"
+          default: false
+        listas_onde_consta:
+          type: string
+          description: "Resultado da consulta prévia (opcional, só para auditoria)"
+          default: ""
+      required: ["acao", "lista", "urls", "chamado"]
+
+steps:
+  - name: resolve
+    type: data.set
+    with:
+      profile_id: "{% for p in consts.profiles %}{% if p.name == inputs.lista %}{{ p.id }}{% endif %}{% endfor %}"
+      op: "{% if inputs.lista contains 'Allow' %}{% if inputs.acao == 'bloquear' %}remove{% else %}append{% endif %}{% else %}{% if inputs.acao == 'bloquear' %}append{% else %}remove{% endif %}{% endif %}"
+      chamado: "{{ inputs.chamado | strip | upcase }}"
+      chamado_ok: "{% assign c = inputs.chamado | strip | upcase %}{% assign pfxs = 'SCTASK,RITM,INC,REQ,CHG' | split: ',' %}{% assign ok = 'false' %}{% for pfx in pfxs %}{% assign n = pfx | size %}{% assign head = c | slice: 0, n %}{% if head == pfx %}{% assign tail = c | remove_first: pfx %}{% assign resto = tail | remove: '0' | remove: '1' | remove: '2' | remove: '3' | remove: '4' | remove: '5' | remove: '6' | remove: '7' | remove: '8' | remove: '9' %}{% if tail.size == 7 and resto == '' %}{% assign ok = 'true' %}{% endif %}{% endif %}{% endfor %}{{ ok }}"
+      csirt_ok: "{% if inputs.lista == 'Block - Security Risk - CSIRT' %}{% if inputs.ciente_csirt == true %}true{% else %}false{% endif %}{% else %}true{% endif %}"
+      solicitante: "{{ execution.executedBy }}"
+
+  - name: validacao
+    type: if
+    condition: "variables.chamado_ok: true and variables.csirt_ok: true"
+    steps:
+      - name: get_profile_alvo
+        type: http
+        connector-id: workflow-netskope
+        with:
+          method: GET
+          path: "/api/v2/profiles/destinations/{{ variables.profile_id }}"
+          query:
+            details: "true"
+        timeout: "30s"
+        on-failure:
+          retry:
+            max-attempts: 3
+            delay: "5s"
+
+      - name: process_urls
+        type: foreach
+        foreach: "{{ inputs.urls | json }}"
+        steps:
+          - name: check_exists
+            type: data.set
+            with:
+              exists: "{% if steps.get_profile_alvo.output.data.values contains foreach.item %}true{% else %}false{% endif %}"
+              status: "{% if variables.op == 'append' and steps.get_profile_alvo.output.data.values contains foreach.item %}ja_existia{% elsif variables.op == 'remove' %}{% unless steps.get_profile_alvo.output.data.values contains foreach.item %}nao_estava{% endunless %}{% endif %}"
+
+          - name: append_gate
+            type: if
+            condition: "variables.op: append and variables.exists: false"
+            steps:
+              - name: append_value
+                type: http
+                connector-id: workflow-netskope
+                with:
+                  method: PATCH
+                  path: "/api/v2/profiles/destinations/{{ variables.profile_id }}/values"
+                  headers:
+                    Content-Type: application/json
+                  body:
+                    operation:
+                      op: append
+                      values: ["{{ foreach.item }}"]
+                timeout: "30s"
+                on-failure:
+                  retry:
+                    max-attempts: 3
+                    delay: "2s"
+                  fallback:
+                    - name: append_erro
+                      type: data.set
+                      with:
+                        status: "erro"
+
+          - name: remove_gate
+            type: if
+            condition: "variables.op: remove and variables.exists: true"
+            steps:
+              - name: remove_value
+                type: http
+                connector-id: workflow-netskope
+                with:
+                  method: PATCH
+                  path: "/api/v2/profiles/destinations/{{ variables.profile_id }}/values"
+                  headers:
+                    Content-Type: application/json
+                  body:
+                    operation:
+                      op: remove
+                      values: ["{{ foreach.item }}"]
+                timeout: "30s"
+                on-failure:
+                  retry:
+                    max-attempts: 3
+                    delay: "2s"
+                  fallback:
+                    - name: remove_erro
+                      type: data.set
+                      with:
+                        status: "erro"
+
+          - name: status_final
+            type: data.set
+            with:
+              status_final: "{% if variables.status == '' %}{% if inputs.acao == 'bloquear' %}bloqueado{% else %}desbloqueado{% endif %}{% else %}{{ variables.status }}{% endif %}"
+
+          - name: grava_auditoria
+            type: elasticsearch.index
+            with:
+              index: "{{ consts.indice }}"
+              id: "{{ execution.id }}-{{ foreach.index }}"
+              refresh: "true"
+              document:
+                "@timestamp": "{{ 'now' | date: '%s' | times: 1000 }}"
+                url: "{{ foreach.item }}"
+                lista: "{{ inputs.lista }}"
+                lista_id: "{{ variables.profile_id }}"
+                acao: "{{ inputs.acao }}"
+                operacao: "{{ variables.op }}"
+                status: "{{ variables.status_final }}"
+                chamado: "{{ variables.chamado }}"
+                solicitante: "{{ variables.solicitante }}"
+                listas_onde_consta: "{{ inputs.listas_onde_consta }}"
+                mensagem: "{{ inputs.acao }} {{ foreach.item }} em {{ inputs.lista }}: {{ variables.status_final }}"
+                workflow_execution: "{{ execution.id }}"
+
+          - name: resultado
+            type: console
+            with:
+              message: "RESULTADO | {{ foreach.item }} | {{ inputs.lista }} | {{ inputs.acao }} | STATUS={{ variables.status_final }} | chamado {{ variables.chamado }}"
+    else:
+      - name: recusado_loop
+        type: foreach
+        foreach: "{{ inputs.urls | json }}"
+        steps:
+          - name: grava_recusado
+            type: elasticsearch.index
+            with:
+              index: "{{ consts.indice }}"
+              id: "{{ execution.id }}-{{ foreach.index }}"
+              refresh: "true"
+              document:
+                "@timestamp": "{{ 'now' | date: '%s' | times: 1000 }}"
+                url: "{{ foreach.item }}"
+                lista: "{{ inputs.lista }}"
+                lista_id: "{{ variables.profile_id }}"
+                acao: "{{ inputs.acao }}"
+                operacao: "{{ variables.op }}"
+                status: "recusado"
+                chamado: "{{ variables.chamado }}"
+                solicitante: "{{ variables.solicitante }}"
+                listas_onde_consta: "{{ inputs.listas_onde_consta }}"
+                mensagem: "{% if variables.chamado_ok != 'true' %}chamado inválido ({{ variables.chamado }}). {% endif %}{% if variables.csirt_ok != 'true' %}lista do CSIRT sem ciente_csirt=true.{% endif %}"
+                workflow_execution: "{{ execution.id }}"
+
+          - name: resultado_recusado
+            type: console
+            with:
+              message: "RESULTADO | {{ foreach.item }} | {{ inputs.lista }} | {{ inputs.acao }} | STATUS=recusado | {% if variables.chamado_ok != 'true' %}chamado inválido: use INC/RITM/REQ/CHG/SCTASK + 7 dígitos. {% endif %}{% if variables.csirt_ok != 'true' %}lista do CSIRT exige confirmação (ciente_csirt=true).{% endif %}"

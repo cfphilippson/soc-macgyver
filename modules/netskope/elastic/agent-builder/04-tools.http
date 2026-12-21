@@ -1,0 +1,33 @@
+# Kibana Dev Tools — ferramentas do Agent Builder (rode uma por vez)
+
+POST kbn:/api/agent_builder/tools
+{
+  "id": "soc.netskope_consulta_url",
+  "type": "workflow",
+  "description": "Consulta (somente leitura) em quais listas do Netskope (Destination Profiles) cada URL/dominio/IP ja esta. SEMPRE chame antes de qualquer bloqueio/desbloqueio. Parametro: urls (lista). Retorna uma linha por lista no formato LISTA | TIPO | CONSTA.",
+  "tags": ["soc", "netskope"],
+  "configuration": { "workflow_id": "soc-netskope-consulta-de-url-nas-listas" },
+  "confirmation": { "askUser": "never" }
+}
+
+POST kbn:/api/agent_builder/tools
+{
+  "id": "soc.netskope_bloqueio_url",
+  "type": "workflow",
+  "description": "Bloqueia ou desbloqueia URLs, dominios ou IPs numa lista do Netskope e grava auditoria em soc-netskope-requests. So chame DEPOIS da consulta e da confirmacao do usuario. Parametros: acao = bloquear ou desbloquear; lista = Corporate - Block List, Corporate - Allow List ou Block - Security Risk - CSIRT; urls = lista; chamado = OBRIGATORIO, INC, RITM, REQ, CHG ou SCTASK seguido de 7 digitos; ciente_csirt = true SOMENTE na lista do CSIRT, depois de exibir o aviso de uso exclusivo e o usuario confirmar; listas_onde_consta = resumo da consulta. Retorna linhas RESULTADO com STATUS bloqueado, desbloqueado, ja_existia, nao_estava, recusado ou erro.",
+  "tags": ["soc", "netskope"],
+  "configuration": { "workflow_id": "soc-netskope-bloqueio-desbloqueio-de-url" },
+  "confirmation": { "askUser": "always" }
+}
+
+POST kbn:/api/agent_builder/tools
+{
+  "id": "soc.netskope_status",
+  "type": "esql",
+  "description": "Lista os 30 pedidos mais recentes de bloqueio/desbloqueio de URL no Netskope (soc-netskope-requests). Use para conferir o resultado de um pedido ou o historico de uma URL.",
+  "tags": ["soc", "netskope"],
+  "configuration": {
+    "query": "FROM soc-netskope-requests | SORT @timestamp DESC | EVAL horario = DATE_FORMAT(\"dd/MM/yyyy HH:mm:ss\", @timestamp) | KEEP horario, url, lista, acao, status, chamado, solicitante, mensagem | LIMIT 30",
+    "params": {}
+  }
+}

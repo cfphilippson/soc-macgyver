@@ -1,0 +1,515 @@
+{
+  "title": "[SOC] Bloqueio de URLs no Netskope",
+  "description": "Bloqueio/desbloqueio de URLs nas listas do Netskope (Destination Profiles) via Assistente de Bloqueio de URLs · Netskope e acompanhamento da auditoria soc-netskope-requests.",
+  "time_range": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh_interval": {
+    "pause": false,
+    "value": 30000
+  },
+  "panels": [
+    {
+      "type": "links",
+      "id": "acoes",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 14,
+        "h": 9
+      },
+      "config": {
+        "layout": "vertical",
+        "title": "Ações",
+        "links": [
+          {
+            "label": "💬  Assistente de Bloqueio de URLs · Netskope",
+            "type": "externalLink",
+            "destination": "https://<your-kibana-url>/app/agent_builder/agents/soc-netskope-bloqueio-url",
+            "options": {
+              "open_in_new_tab": false,
+              "encode_url": false
+            }
+          },
+          {
+            "label": "📋  Histórico de execuções",
+            "type": "externalLink",
+            "destination": "https://<your-kibana-url>/app/workflows/soc-netskope-bloqueio-desbloqueio-de-url?tab=executions",
+            "options": {
+              "open_in_new_tab": false,
+              "encode_url": false
+            }
+          },
+          {
+            "label": "🔎  Workflow de consulta",
+            "type": "externalLink",
+            "destination": "https://<your-kibana-url>/app/workflows/soc-netskope-consulta-de-url-nas-listas",
+            "options": {
+              "open_in_new_tab": false,
+              "encode_url": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "markdown",
+      "id": "como-funciona",
+      "grid": {
+        "x": 14,
+        "y": 0,
+        "w": 34,
+        "h": 9
+      },
+      "config": {
+        "content": "## 🌐 Bloqueio de URLs no Netskope\n**Como bloquear ou desbloquear uma URL:** clique em **💬 Assistente de Bloqueio de URLs · Netskope**, ao lado, e digite **\"oi\"**.\nO assistente **consulta em quais listas a URL já está** → pergunta **bloqueio ou desbloqueio → lista → chamado** (INC/RITM/REQ/CHG/SCTASK + 7 dígitos), mostra o resumo e você confirma em **Allow**.\nListas: **🚫 Corporate - Block List** = bloqueio corporativo · **✅ Corporate - Allow List** = liberação (desbloquear = adicionar) · **🛡️ Block - Security Risk - CSIRT** = **uso exclusivo do CSIRT** (inclusões e remoções alinhadas com o time).\n\n🟢 bloqueado · 🔵 desbloqueado · 🟡 já constava / não constava (nada a fazer) · ⚪ recusado · 🔴 erro  —  ⛔ bloqueio · ↩️ desbloqueio · 👤 quem pediu"
+      }
+    },
+    {
+      "type": "vis",
+      "id": "bloqueios",
+      "grid": {
+        "x": 0,
+        "y": 9,
+        "w": 10,
+        "h": 7
+      },
+      "config": {
+        "title": "Bloqueios",
+        "hide_title": true,
+        "type": "metric",
+        "data_source": {
+          "type": "esql",
+          "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| WHERE status == \"bloqueado\"\n| STATS total = COUNT(*)"
+        },
+        "metrics": [
+          {
+            "type": "primary",
+            "column": "total",
+            "label": "Bloqueios",
+            "format": {
+              "type": "number",
+              "decimals": 0,
+              "compact": false
+            },
+            "subtitle": "URLs bloqueadas no período",
+            "color": {
+              "type": "static",
+              "color": "#54B399"
+            }
+          }
+        ],
+        "styling": {
+          "density": "compact",
+          "primary": {
+            "position": "bottom",
+            "labels": {
+              "alignment": "left"
+            },
+            "value": {
+              "sizing": "auto",
+              "alignment": "right"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "vis",
+      "id": "desbloqueios",
+      "grid": {
+        "x": 10,
+        "y": 9,
+        "w": 10,
+        "h": 7
+      },
+      "config": {
+        "title": "Desbloqueios",
+        "hide_title": true,
+        "type": "metric",
+        "data_source": {
+          "type": "esql",
+          "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| WHERE status == \"desbloqueado\"\n| STATS total = COUNT(*)"
+        },
+        "metrics": [
+          {
+            "type": "primary",
+            "column": "total",
+            "label": "Desbloqueios",
+            "format": {
+              "type": "number",
+              "decimals": 0,
+              "compact": false
+            },
+            "subtitle": "URLs desbloqueadas no período",
+            "color": {
+              "type": "static",
+              "color": "#6092C0"
+            }
+          }
+        ],
+        "styling": {
+          "density": "compact",
+          "primary": {
+            "position": "bottom",
+            "labels": {
+              "alignment": "left"
+            },
+            "value": {
+              "sizing": "auto",
+              "alignment": "right"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "vis",
+      "id": "nada-a-fazer",
+      "grid": {
+        "x": 20,
+        "y": 9,
+        "w": 10,
+        "h": 7
+      },
+      "config": {
+        "title": "Nada a fazer",
+        "hide_title": true,
+        "type": "metric",
+        "data_source": {
+          "type": "esql",
+          "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| WHERE status IN (\"ja_existia\", \"nao_estava\")\n| STATS total = COUNT(*)"
+        },
+        "metrics": [
+          {
+            "type": "primary",
+            "column": "total",
+            "label": "Nada a fazer",
+            "format": {
+              "type": "number",
+              "decimals": 0,
+              "compact": false
+            },
+            "subtitle": "já constava / não constava na lista",
+            "color": {
+              "type": "static",
+              "color": "#D6BF57"
+            }
+          }
+        ],
+        "styling": {
+          "density": "compact",
+          "primary": {
+            "position": "bottom",
+            "labels": {
+              "alignment": "left"
+            },
+            "value": {
+              "sizing": "auto",
+              "alignment": "right"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "vis",
+      "id": "recusados",
+      "grid": {
+        "x": 30,
+        "y": 9,
+        "w": 9,
+        "h": 7
+      },
+      "config": {
+        "title": "Recusados",
+        "hide_title": true,
+        "type": "metric",
+        "data_source": {
+          "type": "esql",
+          "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| WHERE status == \"recusado\"\n| STATS total = COUNT(*)"
+        },
+        "metrics": [
+          {
+            "type": "primary",
+            "column": "total",
+            "label": "Recusados",
+            "format": {
+              "type": "number",
+              "decimals": 0,
+              "compact": false
+            },
+            "subtitle": "chamado inválido ou CSIRT sem confirmação",
+            "color": {
+              "type": "static",
+              "color": "#98A2B3"
+            }
+          }
+        ],
+        "styling": {
+          "density": "compact",
+          "primary": {
+            "position": "bottom",
+            "labels": {
+              "alignment": "left"
+            },
+            "value": {
+              "sizing": "auto",
+              "alignment": "right"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "vis",
+      "id": "erros",
+      "grid": {
+        "x": 39,
+        "y": 9,
+        "w": 9,
+        "h": 7
+      },
+      "config": {
+        "title": "Erros",
+        "hide_title": true,
+        "type": "metric",
+        "data_source": {
+          "type": "esql",
+          "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| WHERE status == \"erro\"\n| STATS total = COUNT(*)"
+        },
+        "metrics": [
+          {
+            "type": "primary",
+            "column": "total",
+            "label": "Erros",
+            "format": {
+              "type": "number",
+              "decimals": 0,
+              "compact": false
+            },
+            "subtitle": "falha na API Netskope: acionar SIEM",
+            "color": {
+              "type": "static",
+              "color": "#E7664C"
+            }
+          }
+        ],
+        "styling": {
+          "density": "compact",
+          "primary": {
+            "position": "bottom",
+            "labels": {
+              "alignment": "left"
+            },
+            "value": {
+              "sizing": "auto",
+              "alignment": "right"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "vis",
+      "id": "bloqueadas-por-lista",
+      "grid": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 11
+      },
+      "config": {
+        "title": "URLs bloqueadas por lista",
+        "hide_title": false,
+        "type": "xy",
+        "layers": [
+          {
+            "type": "bar_horizontal",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| WHERE status == \"bloqueado\"\n| STATS URLs = COUNT_DISTINCT(url) BY lista\n| SORT URLs DESC"
+            },
+            "x": {
+              "column": "lista",
+              "label": "Lista"
+            },
+            "y": [
+              {
+                "column": "URLs",
+                "label": "URLs",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "compact": false
+                },
+                "color": {
+                  "type": "static",
+                  "color": "#54B399"
+                }
+              }
+            ]
+          }
+        ],
+        "axis": {
+          "x": {
+            "title": {
+              "visible": false
+            }
+          },
+          "y": {
+            "title": {
+              "visible": false
+            }
+          }
+        },
+        "styling": {
+          "bars": {
+            "data_labels": {
+              "visible": true
+            }
+          }
+        },
+        "legend": {
+          "visibility": "hidden"
+        }
+      }
+    },
+    {
+      "type": "vis",
+      "id": "desbloqueadas-por-lista",
+      "grid": {
+        "x": 24,
+        "y": 16,
+        "w": 24,
+        "h": 11
+      },
+      "config": {
+        "title": "URLs desbloqueadas por lista",
+        "hide_title": false,
+        "type": "xy",
+        "layers": [
+          {
+            "type": "bar_horizontal",
+            "data_source": {
+              "type": "esql",
+              "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| WHERE status == \"desbloqueado\"\n| STATS URLs = COUNT_DISTINCT(url) BY lista\n| SORT URLs DESC"
+            },
+            "x": {
+              "column": "lista",
+              "label": "Lista"
+            },
+            "y": [
+              {
+                "column": "URLs",
+                "label": "URLs",
+                "format": {
+                  "type": "number",
+                  "decimals": 0,
+                  "compact": false
+                },
+                "color": {
+                  "type": "static",
+                  "color": "#6092C0"
+                }
+              }
+            ]
+          }
+        ],
+        "axis": {
+          "x": {
+            "title": {
+              "visible": false
+            }
+          },
+          "y": {
+            "title": {
+              "visible": false
+            }
+          }
+        },
+        "styling": {
+          "bars": {
+            "data_labels": {
+              "visible": true
+            }
+          }
+        },
+        "legend": {
+          "visibility": "hidden"
+        }
+      }
+    },
+    {
+      "type": "vis",
+      "id": "ultimos-pedidos",
+      "grid": {
+        "x": 0,
+        "y": 27,
+        "w": 48,
+        "h": 17
+      },
+      "config": {
+        "title": "Últimos pedidos (bloqueios e desbloqueios)",
+        "hide_title": false,
+        "type": "data_table",
+        "data_source": {
+          "type": "esql",
+          "query": "FROM soc-netskope-requests\n| WHERE @timestamp <= ?_tend AND @timestamp > ?_tstart\n| SORT @timestamp DESC\n| EVAL Horario = DATE_FORMAT(\"dd/MM HH:mm\", @timestamp),\n       URL = url,\n       Lista = CASE(lista == \"Corporate - Block List\", \"🚫 Block List\", lista == \"Corporate - Allow List\", \"✅ Allow List\", lista == \"Block - Security Risk - CSIRT\", \"🛡️ CSIRT\", lista),\n       Acao = CASE(acao == \"desbloquear\", \"↩️ desbloqueio\", \"⛔ bloqueio\"),\n       Status = CASE(status == \"bloqueado\", \"🟢 bloqueado\", status == \"desbloqueado\", \"🔵 desbloqueado\", status == \"ja_existia\", \"🟡 já constava\", status == \"nao_estava\", \"🟡 não constava\", status == \"recusado\", \"⚪ recusado\", status == \"erro\", \"🔴 erro\", status),\n       Quem = CONCAT(\"👤 \", COALESCE(MV_FIRST(SPLIT(solicitante, \"@\")), \"analista\")),\n       Chamado = COALESCE(chamado, \"—\"),\n       Motivo = CASE(status IN (\"recusado\", \"erro\"), mensagem, status == \"ja_existia\", \"já estava na lista\", status == \"nao_estava\", \"não estava na lista\", \"—\")\n| KEEP Horario, URL, Lista, Acao, Status, Quem, Chamado, Motivo\n| LIMIT 200"
+        },
+        "rows": [
+          {
+            "column": "Horario",
+            "label": "Quando",
+            "width": 110
+          },
+          {
+            "column": "URL",
+            "label": "URL",
+            "width": 260
+          },
+          {
+            "column": "Lista",
+            "label": "Lista",
+            "width": 140
+          },
+          {
+            "column": "Acao",
+            "label": "Ação",
+            "width": 130
+          },
+          {
+            "column": "Status",
+            "label": "Status",
+            "width": 150
+          },
+          {
+            "column": "Quem",
+            "label": "Quem pediu",
+            "width": 170
+          },
+          {
+            "column": "Chamado",
+            "label": "Chamado",
+            "width": 130
+          },
+          {
+            "column": "Motivo",
+            "label": "Motivo"
+          }
+        ],
+        "styling": {
+          "density": {
+            "height": {
+              "value": {
+                "type": "custom",
+                "lines": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

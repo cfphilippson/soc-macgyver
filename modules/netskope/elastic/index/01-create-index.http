@@ -1,0 +1,20 @@
+# Kibana Dev Tools — índice de auditoria dos pedidos (alimenta o dashboard e a ferramenta de status)
+PUT soc-netskope-requests
+{
+  "mappings": {
+    "properties": {
+      "@timestamp":         { "type": "date" },
+      "url":                { "type": "keyword" },
+      "lista":              { "type": "keyword" },
+      "lista_id":           { "type": "keyword" },
+      "acao":               { "type": "keyword" },
+      "operacao":           { "type": "keyword" },
+      "status":             { "type": "keyword" },
+      "chamado":            { "type": "keyword" },
+      "solicitante":        { "type": "keyword" },
+      "listas_onde_consta": { "type": "keyword" },
+      "mensagem":           { "type": "text" },
+      "workflow_execution": { "type": "keyword" }
+    }
+  }
+}

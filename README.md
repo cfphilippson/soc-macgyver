@@ -4,6 +4,18 @@ Um painel no Kibana e **quatro assistentes de IA** (Elastic Agent Builder + Elas
 
 > **EN:** A Kibana dashboard plus four AI assistants (Elastic Agent Builder + Elastic Workflows) that let a SOC contain threats across WAF (Akamai), SSE (Netskope), EDR (Cortex XDR) and firewalls (PAN-OS EDL) with mandatory ticket, confirmation and a unified audit trail.
 
+![Dashboard MacGyver (ilustração com dados fictícios)](docs/img/01-dashboard.svg)
+
+## Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| [`docs/01-passo-a-passo.md`](docs/01-passo-a-passo.md) | Como tudo foi construído, na ordem real, com os comandos usados |
+| [`docs/02-validacoes.md`](docs/02-validacoes.md) | Checklist de validação de cada etapa e o resultado esperado |
+| [`docs/03-perrengues.md`](docs/03-perrengues.md) | 25 problemas reais encontrados: sintoma, causa e solução |
+
+> As imagens em `docs/img/` são **ilustrações com dados fictícios**.
+
 ---
 
 ## Arquitetura
@@ -27,7 +39,7 @@ soc-autoblock-queue  soc-netskope-requests  soc-cortex-hash-requests  soc-edl-re
 
 | Módulo | Ferramenta | O que o assistente faz | Onde |
 |---|---|---|---|
-| 🛡️ WAF | Akamai | Bloqueio/desbloqueio de IPs (temporário ou permanente) + autoblock por alerta | [`modules/waf-akamai`](modules/waf-akamai) |
+| 🛡️ WAF | Akamai | Bloqueio/desbloqueio de IPs (temporário ou permanente) + autoblock por alerta | [`modules/waf-akamai`](modules/waf-akamai) (código no repositório próprio) |
 | 🌐 SSE | Netskope | Bloqueio/desbloqueio de URLs, domínios e IPs em Destination Profiles | [`modules/netskope`](modules/netskope) |
 | 🧬 EDR | Cortex XDR | Block list / allow list de hashes SHA256 | [`modules/cortex-hash`](modules/cortex-hash) |
 | 🔥 Firewall | PAN-OS (EDL) | Bloqueio/desbloqueio de IPs e domínios **sem commit** | [`modules/edl-firewall`](modules/edl-firewall) |
